@@ -8,6 +8,8 @@
 #include <ctime>
 #include <strings.h>
 
+#include <SDL2/SDL_image.h>
+
 #include "include/parson/parson.h"
 #include "player.h"
 
@@ -86,6 +88,42 @@ JSON_Value* asJson(void* cache) {
 Library& Library::getInstance() {
     static Library library;
     return library;
+}
+
+namespace {
+std::string getSavedCoverPath(const std::string& key) {
+    // FNV-1a: the key holds slashes, and a name of a file cannot
+    uint32_t hash = 2166136261u;
+    for (unsigned char c : key) hash = (hash ^ c) * 16777619u;
+    char name[32];
+    snprintf(name, sizeof(name), "/covers/%08x.png", hash);
+    return std::string(kDataDir) + name;
+}
+}  // namespace
+
+std::string Library::findCoverPath(const Book& book) {
+    static const char* const kNames[] = {"cover", "folder", "front", "album", "albumart"};
+    static const char* const kExts[]  = {".jpg", ".jpeg", ".png"};
+    struct stat info;
+    if (!book.singleFile) {
+        for (const char* name : kNames) {
+            for (const char* ext : kExts) {
+                const std::string path = book.path + "/" + name + ext;
+                if (stat(path.c_str(), &info) == 0) return path;
+            }
+        }
+    }
+    const std::string saved = getSavedCoverPath(book.key);
+    return stat(saved.c_str(), &info) == 0 ? saved : std::string();
+}
+
+void Library::saveCover(const Book& book, SDL_Surface* cover) {
+    if (!cover) return;
+    const std::string path = getSavedCoverPath(book.key);
+    struct stat info;
+    if (stat(path.c_str(), &info) == 0) return;
+    mkdir((std::string(kDataDir) + "/covers").c_str(), 0755);
+    IMG_SavePNG(cover, path.c_str());
 }
 
 std::string Library::getRootPath() {

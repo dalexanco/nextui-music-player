@@ -20,6 +20,7 @@
 #include "ui/podcast_playing_page.hpp"
 #include "ui/podcast_queue_page.hpp"
 #include "ui/podcast_show_panel.hpp"
+#include "ui/view/art_cache.hpp"
 #include "ui/view/detail_panel_view.hpp"
 #include "ui/view/empty_state_view.hpp"
 #include "ui/view/list_adapter.hpp"
@@ -33,6 +34,10 @@
 using namespace input;
 
 namespace {
+
+/** The wait before the art of the shows is decoded, and the space between two shows */
+constexpr uint32_t kPrefetchStartMs = 600;
+constexpr uint32_t kPrefetchStepMs  = 150;
 
 constexpr const char* kLeftHints[]      = {"Y", "OPTIONS", nullptr};
 constexpr const char* kRightHints[]     = {"B", "BACK", "A", "OPEN", nullptr};
@@ -152,6 +157,7 @@ public:
         shownSignature = getSignature();
         updatePanel(list.getSelectedIndex());
         updateHints();
+        prefetchShowArt();
         // A podcast that plays in the background opens its player at once
         if (Background_getActive() == BG_PODCAST && Podcast_isActive()) getNavigator().open(PodcastPlayingPage{});
     }
@@ -305,6 +311,22 @@ private:
             Toast_show("Unsubscribed", TOAST_DURATION);
             reload();
         });
+    }
+
+    /**
+     * Decodes the art of the shows while the list rests, one show at each task: the first view of a large
+     * cover would stall the frame of a press of a button.
+     */
+    void prefetchShowArt() {
+        const int count = Podcast_getSubscriptionCount();
+        for (int i = 0; i < count; i++) {
+            getScheduler().postDelayed(
+                [i] {
+                    const PodcastFeed* feed = Podcast_getSubscription(i);
+                    if (feed) prefetchArt(getShowArtPath(feed->feed_id).c_str());
+                },
+                kPrefetchStartMs + static_cast<uint32_t>(i) * kPrefetchStepMs);
+        }
     }
 
     void updatePanel(int index) {

@@ -55,14 +55,26 @@ Vec rotate(Vec p, float angle) {
     return {p.x * c - p.y * s, p.x * s + p.y * c};
 }
 
+/** An ellipse of radii `rx` and `ry` around `c`, turned by `angle` radians (y down: a negative angle lifts its right end) */
+float tiltedEllipse(Vec p, Vec c, float rx, float ry, float angle) {
+    const Vec q = rotate({p.x - c.x, p.y - c.y}, -angle);
+    return ellipse(q, {0.0f, 0.0f}, rx, ry);
+}
+
 float music(Vec p) {
-    p.x -= 0.075f;  // centers the pair, whose stems stand to the right of the heads
-    float d = ellipse(p, {-0.55f, 0.55f}, 0.34f, 0.27f);
-    d       = std::min(d, ellipse(p, {0.35f, 0.55f}, 0.34f, 0.27f));
-    d       = std::min(d, roundedBox(p, {-0.24f, -0.1f}, 0.075f, 0.7f, 0.03f));
-    d       = std::min(d, roundedBox(p, {0.66f, -0.1f}, 0.075f, 0.7f, 0.03f));
-    d       = std::min(d, capsule(p, {-0.3f, -0.68f}, {0.72f, -0.68f}, 0.14f));
-    return d;
+    // Two beamed eighth notes: the second head stands higher, and the beam climbs with it
+    p.x += 0.1f;  // centers the pair, whose stems stand to the right of the heads
+    constexpr float tilt = -0.45f;
+    const Vec head1 = {-0.55f, 0.5f};
+    const Vec head2 = {0.33f, 0.34f};
+    float d         = tiltedEllipse(p, head1, 0.36f, 0.26f, tilt);
+    d               = std::min(d, tiltedEllipse(p, head2, 0.36f, 0.26f, tilt));
+    // Each stem rises from the right edge of its head to the beam
+    const float stem1 = head1.x + 0.31f;
+    const float stem2 = head2.x + 0.31f;
+    d                 = std::min(d, capsule(p, {stem1, -0.5f}, {stem1, head1.y - 0.02f}, 0.07f));
+    d                 = std::min(d, capsule(p, {stem2, -0.66f}, {stem2, head2.y - 0.02f}, 0.07f));
+    return std::min(d, capsule(p, {stem1, -0.5f}, {stem2, -0.66f}, 0.12f));
 }
 
 float radio(Vec p) {

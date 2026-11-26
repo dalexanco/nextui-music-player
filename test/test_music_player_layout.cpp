@@ -35,6 +35,15 @@ TEST(the_text_column_ends_where_the_progress_row_starts) {
     CHECK_EQ_INT(rects.textColumn.y + rects.textColumn.h, rects.progressRow.y);
 }
 
+TEST(the_text_column_takes_the_whole_width_when_there_is_no_art) {
+    const PlayerRects rects = layoutPlayer(kW, kH, 15, 22, 88, 44, false);
+    CHECK_EQ_INT(rects.textColumn.x, 37);
+    CHECK_EQ_INT(rects.textColumn.w, kW - 2 * 37);
+    // The art and the other rows do not move
+    CHECK_EQ_INT(rects.art.x, makeRects().art.x);
+    CHECK_EQ_INT(rects.progressRow.w, kW - 2 * 37);
+}
+
 TEST(the_top_row_sits_in_the_top_pill_row) {
     const PlayerRects rects = makeRects();
     CHECK_EQ_INT(rects.topRow.y, 15);
@@ -106,6 +115,7 @@ int main() {
     RUN(the_art_takes_the_right_of_the_screen_over_its_whole_height);
     RUN(the_text_column_and_the_progress_row_match_the_board);
     RUN(the_text_column_ends_where_the_progress_row_starts);
+    RUN(the_text_column_takes_the_whole_width_when_there_is_no_art);
     RUN(the_top_row_sits_in_the_top_pill_row);
     RUN(the_lyrics_room_is_between_the_content_and_the_progress_row);
     RUN(the_lyrics_room_is_empty_when_the_content_reaches_the_progress_row);

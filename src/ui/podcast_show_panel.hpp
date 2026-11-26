@@ -20,6 +20,9 @@ struct ShowPanelText {
     std::string feedId;
 };
 
+/** Returns the path of the art of the feed `feedId`, whether or not the file is on the disk. */
+std::string getShowArtPath(const std::string& feedId);
+
 /** Returns the texts of the panel for the subscription at `index`. */
 ShowPanelText makeShowPanelText(int index);
 

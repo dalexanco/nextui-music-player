@@ -40,8 +40,7 @@ public:
         format_time(duration, chapter.durationMs);
         auto right = std::make_shared<TextView>(Fonts_getTiny(), false);
         right->setText(duration);
-        right->setColor(Theme_getColor(THEME_ROLE_PRIMARY, false));
-        row->setRightView(std::move(right));
+        row->setRightText(std::move(right));
         return row;
     }
 };

@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <algorithm>
 #include <vector>
 
 #include "audiobook/library.hpp"
@@ -10,6 +11,7 @@
 #include "toast.h"
 #include "ui/audiobook_playing_page.hpp"
 #include "ui/page/list_screen_controller.hpp"
+#include "ui/view/detail_panel_view.hpp"
 #include "ui/view/empty_state_view.hpp"
 #include "ui/view/list_adapter.hpp"
 #include "ui/view/list_row_view.hpp"
@@ -89,8 +91,7 @@ public:
         view->setText(row.isContinue ? "Continue: " + title : title);
         auto right = std::make_shared<TextView>(Fonts_getTiny(), false);
         right->setText(getRightText(row));
-        right->setColor(Theme_getColor(THEME_ROLE_PRIMARY, false));
-        view->setRightView(std::move(right));
+        view->setRightText(std::move(right));
         return view;
     }
 
@@ -128,6 +129,7 @@ public:
         list.start();
         selectBook(lastSelectedKey, false);
         updateHints();
+        updatePanel(list.getSelectedIndex());
     }
 
     void onExit() override {
@@ -138,7 +140,11 @@ public:
     /** The playing screen moves the place of the book, and its end can mark it finished */
     void resume() override { reloadBooks(); }
 
-    void layout(UiLayoutContext& context) override { context.layoutChild(screenView, context.getMaxRect()); }
+    void layout(UiLayoutContext& context) override {
+        // An empty list has nothing to show in a panel
+        screenView.setSidePanel(books.getCount() > 0 ? &panel : nullptr);
+        context.layoutChild(screenView, context.getMaxRect());
+    }
 
     bool onButtonEvent(const ButtonEvent& event) override {
         if (list.onButtonEvent(event)) return true;
@@ -158,6 +164,41 @@ public:
     }
 
 private:
+    void onSelectionChanged(int index) override { updatePanel(index); }
+
+    /** Shows the book of the row at `index`: its tile, its author, its size and where the listener stopped. */
+    void updatePanel(int index) {
+        const BookRow* row = books.getRow(index);
+        const Book* book   = row ? Library::getInstance().findBook(row->key) : nullptr;
+        if (!book) return;
+        panel.getArt().setFallback(THEME_SOURCE_AUDIOBOOK);
+        const std::string cover = Library::findCoverPath(*book);
+        if (cover.empty() || !panel.getArt().loadFile(cover.c_str())) panel.getArt().setBitmap(nullptr);
+        std::string size = std::to_string(book->chapterCount) + (book->chapterCount == 1 ? " chapter" : " chapters");
+        if (book->totalDurationMs > 0) size += " \xC2\xB7 " + formatTime(book->totalDurationMs);
+        std::string status = "Not started";
+        int percent        = -1;
+        if (book->progress.finished) {
+            status = "Finished";
+        } else if (book->progress.lastPlayed > 0) {
+            status = "Ch. " + std::to_string(book->progress.chapter + 1) + "/" + std::to_string(book->chapterCount) +
+                     "  " + formatTime(book->progress.positionMs);
+            // The time listened, as the player counts it, rather than the chapters done: a book of one chapter has no step
+            if (book->totalDurationMs > 0) {
+                int64_t listened = book->progress.positionMs;
+                const std::vector<audiobook::Chapter> chapters = Library::getInstance().loadChapters(*book);
+                for (int i = 0; i < book->progress.chapter && i < static_cast<int>(chapters.size()); i++) {
+                    listened += chapters[static_cast<size_t>(i)].durationMs;
+                }
+                percent = static_cast<int>(std::min<int64_t>(listened, book->totalDurationMs) * 100 / book->totalDurationMs);
+            }
+        }
+        panel.getInfo().setLine(book->author.empty() ? book->title : book->author);
+        panel.getInfo().setProgress(percent);
+        panel.getInfo().setPosition(size);
+        panel.getInfo().setTimes(status);
+    }
+
     void playSelectedBook() {
         const BookRow* row = books.getRow(list.getSelectedIndex());
         if (!row) return;
@@ -195,6 +236,7 @@ private:
         list.notifyDataChanged();
         selectBook(key, !wasContinue);
         updateHints();
+        updatePanel(list.getSelectedIndex());
     }
 
     /** Puts the cursor on the row of `key`: its book row, or else the row that names it first. */
@@ -220,6 +262,7 @@ private:
     BookListAdapter books;
     ListScreenView screenView{Fonts_getLarge()};
     EmptyStateView emptyState;
+    DetailPanelView panel;
     ListScreenController list{screenView, getScheduler(), *this};
 };
 

@@ -8,6 +8,9 @@
 
 namespace {
 
+/** The opacity of the white of the glyph: 80%, as on the tiles of the panels */
+constexpr uint8_t kGlyphAlpha = 204;
+
 /** Scales the art to cover the surface, and crops what falls outside. */
 void drawCover(SDL_Surface& art, SDL_Surface& surface) {
     const float scale = std::max(static_cast<float>(surface.w) / static_cast<float>(art.w),
@@ -46,6 +49,13 @@ void ArtFadeView::setArt(SDL_Surface* newArt) {
     dirty = true;
 }
 
+void ArtFadeView::setGlyph(ArtGlyph newGlyph) {
+    if (hasGlyph && newGlyph == glyph) return;
+    hasGlyph = true;
+    glyph    = newGlyph;
+    dirty    = true;
+}
+
 void ArtFadeView::setSource(ThemeSource newSource) {
     if (newSource == source) return;
     source = newSource;
@@ -65,6 +75,12 @@ void ArtFadeView::draw(UiDrawContext& context) {
         const SDL_Color white = {255, 255, 255, 255};
         renderArtTile(static_cast<uint32_t*>(surface->pixels), surface->w, surface->h, surface->pitch / 4,
                       Theme_mix(accent, white, 20), Theme_mix(accent, Theme_getDeep(source), 55), 0);
+        if (hasGlyph) {
+            // The left of the tile fades out, thus the glyph centers on the part from 30% of the width to the right edge
+            const int left = surface->w * 3 / 10;
+            renderArtGlyph(static_cast<uint32_t*>(surface->pixels) + left, surface->w - left, surface->h,
+                           surface->pitch / 4, glyph, kGlyphAlpha);
+        }
     }
     applyFade(*surface);
 }

@@ -1,6 +1,7 @@
 #include "ui/audiobook_playing_page.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <optional>
 #include <string>
 
@@ -10,8 +11,10 @@
 #include "player.h"
 #include "toast.h"
 #include "ui/audiobook_chapters_page.hpp"
-#include "ui/view/bitmap_view.hpp"
+#include "ui/music_player_layout.hpp"
+#include "ui/view/art_fade_view.hpp"
 #include "ui/view/box_view.hpp"
+#include "ui/view/chip_view.hpp"
 #include "ui/view/progress_bar_view.hpp"
 #include "ui/view/screen_view.hpp"
 #include "ui/view/text_view.hpp"
@@ -28,6 +31,7 @@ extern "C" {
 using namespace input;
 using audiobook::Book;
 using audiobook::Chapter;
+using audiobook::Library;
 using audiobook::Session;
 
 namespace {
@@ -44,12 +48,6 @@ constexpr ButtonRequest kButtonRequests[] = {
     request::Repeat{Button::DpadRight},
 };
 
-std::string formatTime(int ms) {
-    char text[16];
-    format_time(text, std::max(ms, 0));
-    return text;
-}
-
 /** Returns true for a button that the screen-off states keep: the power, the volume, START. */
 bool isSystemButton(Button button) {
     return button == Button::Power || button == Button::PowerOff || button == Button::Plus ||
@@ -62,121 +60,52 @@ std::optional<Button> getPressedButton(const RawEvent& event) {
     return std::nullopt;
 }
 
-/** What the screen shows of the session, read once a frame. */
+/** The texts that the screen shows of the session, read once a frame. */
 struct PlayingState {
+    std::string counter;
     std::string author;
     std::string chapterTitle;
-    std::string status;
+    std::string bookTitle;
+    std::string elapsed;
     std::string remaining;
-    std::string bookTime;
+    /** The chip of the sleep timer, or an empty text when no timer runs */
+    std::string sleep;
+    /** The chip of the place in the whole book, or an empty text when the book has no known length */
+    std::string bookProgress;
     int percent = 0;
 };
+
+/** Returns the text of `text` in capitals, as the chips of the other players are. */
+std::string toUpper(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return text;
+}
 
 PlayingState readState(const Session& session) {
     PlayingState state;
     const Book* book       = session.getBook();
     const Chapter* chapter = session.getChapter();
-    state.author           = book ? book->author : "";
+    state.author           = book && !book->author.empty() ? book->author : "Unknown author";
     state.chapterTitle     = chapter ? chapter->title : "";
-
-    state.status = "Chapter " + std::to_string(session.getChapterIndex() + 1) + " of " +
-                   std::to_string(session.getChapters().size());
-    if (session.isSeeking()) state.status += "  -  Resuming...";
-    else if (session.isPaused()) state.status += "  -  Paused";
-    const std::string sleep = session.getSleepLabel();
-    if (!sleep.empty()) state.status += "  -  Sleep " + sleep;
+    state.bookTitle        = book ? book->title : "";
+    state.counter          = "CH. " + std::to_string(session.getChapterIndex() + 1) + " / " +
+                    std::to_string(session.getChapters().size());
 
     const int duration = session.getChapterDurationMs();
     const int position = std::min(session.getChapterPositionMs(), duration > 0 ? duration : INT32_MAX);
     state.percent      = duration > 0 ? static_cast<int>(static_cast<int64_t>(position) * 100 / duration) : 0;
-    state.remaining    = "-" + formatTime(duration - position);
+    state.elapsed      = formatPlayerTime(position);
+    state.remaining    = formatRemainingTime(position, duration);
+
+    const std::string sleep = session.getSleepLabel();
+    if (!sleep.empty()) state.sleep = toUpper("Sleep " + sleep);
     if (book && book->totalDurationMs > 0) {
-        state.bookTime = formatTime(std::min(session.getBookPositionMs(), book->totalDurationMs)) + " / " +
-                         formatTime(book->totalDurationMs);
-    } else {
-        state.bookTime = formatTime(position);
+        const int64_t bookPosition = std::min(session.getBookPositionMs(), book->totalDurationMs);
+        state.bookProgress = std::to_string(bookPosition * 100 / book->totalDurationMs) + "% OF BOOK";
     }
     return state;
 }
-
-/** The body of the playing screen: the cover at the left, the texts beside it, the progress at the foot. */
-class PlayingBody final : public UiLayout {
-public:
-    PlayingBody() {
-        author.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
-        chapterTitle.setColor(Theme_getColor(THEME_ROLE_PRIMARY, false));
-        status.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
-        remaining.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
-        bookTime.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
-    }
-
-    /** Shows `state`. Returns true when the chapter title changed. */
-    bool show(const PlayingState& state) {
-        author.setText(state.author);
-        const bool titleChanged = chapterTitle.setText(state.chapterTitle);
-        status.setText(state.status);
-        remaining.setText(state.remaining);
-        bookTime.setText(state.bookTime);
-        bookTimeText = state.bookTime;
-        bar.setPercent(state.percent);
-        return titleChanged;
-    }
-
-    /** Shows the cover art of the file that plays, which the player owns. */
-    void showCover(SDL_Surface* art) {
-        if (!art) {
-            cover.setBitmap(nullptr);
-            return;
-        }
-        // The view frees its bitmap, thus it gets a copy
-        cover.setBitmap(SDL_ConvertSurfaceFormat(art, SDL_PIXELFORMAT_ARGB8888, 0));
-    }
-
-    TextView& getChapterTitle() { return chapterTitle; }
-
-    void layout(UiLayoutContext& context) override {
-        const UiSize body = context.getMaxSize();
-        const int smallH  = TTF_FontHeight(Fonts_getSmall());
-        const int barH    = SCALE1(4);
-        const int timesY  = body.h - smallH;
-        const int barY    = timesY - SCALE1(6) - barH;
-        const int top     = SCALE1(PADDING);
-        const int upperH  = barY - SCALE1(PADDING) - top;
-
-        int textX = 0;
-        if (cover.hasBitmap() && upperH > 0) {
-            const int size = std::min(upperH, body.w * 2 / 5);
-            context.layoutChild(cover, SDL_Rect{0, top, size, size});
-            textX = size + SCALE1(PADDING * 2);
-        }
-        const int textW = body.w - textX;
-
-        int y             = top;
-        const int authorH = TTF_FontHeight(Fonts_getArtist());
-        context.layoutChild(author, SDL_Rect{textX, y, textW, authorH});
-        y += authorH + SCALE1(4);
-        const int titleH = TTF_FontHeight(Fonts_getTitle());
-        context.layoutChild(chapterTitle, SDL_Rect{textX, y, textW, titleH});
-        y += titleH + SCALE1(6);
-        context.layoutChild(status, SDL_Rect{textX, y, textW, smallH});
-
-        context.layoutChild(bar, SDL_Rect{0, barY, body.w, barH});
-        int bookTimeW = 0;
-        TTF_SizeUTF8(Fonts_getSmall(), bookTimeText.c_str(), &bookTimeW, nullptr);
-        context.layoutChild(remaining, SDL_Rect{0, timesY, body.w / 2, smallH});
-        context.layoutChild(bookTime, SDL_Rect{body.w - bookTimeW, timesY, bookTimeW, smallH});
-    }
-
-private:
-    BitmapView cover;
-    TextView author{Fonts_getArtist(), true};
-    TextView chapterTitle{Fonts_getTitle(), false};
-    TextView status{Fonts_getSmall(), true};
-    ProgressTrackView bar;
-    TextView remaining{Fonts_getSmall(), true};
-    TextView bookTime{Fonts_getSmall(), false};
-    std::string bookTimeText;
-};
 
 // The screen goes dark, thus the hint is white on black whatever the theme, as the hint of the
 // legacy screens is
@@ -210,10 +139,28 @@ private:
 
 class AudiobookPlayingPageImpl final : public UiPageImpl<AudiobookPlayingPage> {
 public:
-    AudiobookPlayingPageImpl() : UiPageImpl(PageKind::FullScreen) {
-        screen.getTitleView().setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
-        screen.setContent(&body, ContentMargins::SidesAndFoot);
+    AudiobookPlayingPageImpl()
+        : UiPageImpl(PageKind::FullScreen),
+          counterView(Fonts_getSmall(), true),
+          authorView(Fonts_getMedium(), true),
+          titleView(Fonts_getHeading(), false),
+          bookView(Fonts_getMedium(), true),
+          elapsedView(Fonts_getSmall(), false),
+          remainingView(Fonts_getSmall(), false) {
+        counterView.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
+        authorView.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
+        titleView.setColor(Theme_getColor(THEME_ROLE_PRIMARY, false));
+        bookView.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
+        elapsedView.setColor(Theme_getColor(THEME_ROLE_PRIMARY, false));
+        remainingView.setColor(Theme_getColor(THEME_ROLE_SECONDARY, false));
+        typeChip.setText("AUDIOBOOK");
+        typeChip.setOutline();
+        // The tile of a book with no cover carries the open book of the source
+        artView.setSource(THEME_SOURCE_AUDIOBOOK);
+        artView.setGlyph(ArtGlyph::Book);
     }
+
+    ~AudiobookPlayingPageImpl() override { SDL_FreeSurface(cover); }
 
     std::span<const ButtonRequest> getButtonRequests() const override { return kButtonRequests; }
 
@@ -226,9 +173,6 @@ public:
             close();
             return;
         }
-        const Book* book = session.getBook();
-        screen.getTitleView().setText(book ? book->title : "Audiobook");
-        getScheduler().postDelayed([this] { screen.getTitleView().startScrolling(); }, SCROLL_START_DELAY);
         if (session.isSeeking()) seekToast = Toast_showScreenBound("Resuming...", TOAST_DURATION_FOREVER);
         ModuleCommon_resetScreenOffHint();
         ModuleCommon_recordInputTime();
@@ -253,7 +197,15 @@ public:
             context.layoutChild(screenOffView, context.getMaxRect());
             return;
         }
+        const UiSize size       = context.getMaxSize();
+        const PlayerRects rects = layoutPlayer(size.w, size.h, SCALE1(PADDING), SCALE1(BUTTON_PADDING),
+                                               SCALE1(PILL_SIZE), SCALE1(PILL_SIZE) / 2, artView.hasArt());
+        context.layoutChild(artView, rects.art);
+        // The status pill and the button hints sit over the art
         context.layoutChild(screen, context.getMaxRect());
+        layoutTopRow(context, rects);
+        layoutTextColumn(context, rects);
+        layoutProgress(context, rects);
     }
 
     void onTick() override {
@@ -347,21 +299,14 @@ private:
     void refresh() {
         Session& session = Session::getInstance();
         if (!session.isOpen()) return;
-        if (body.show(readState(session))) {
-            // A new chapter title waits at its start before it scrolls
-            body.getChapterTitle().resetScrolling();
-            body.getChapterTitle().stopScrolling();
-            getScheduler().cancelTask(titleScrollTask);
-            titleScrollTask =
-                getScheduler().postDelayed([this] { body.getChapterTitle().startScrolling(); }, SCROLL_START_DELAY);
-        }
+        showState(readState(session));
 
         // The art of a chapter comes with the load of its file
         SDL_Surface* art        = Player_getAlbumArt();
         const char* file        = Player_getCurrentFile();
         const std::string shown = file ? file : "";
         if (art != shownArt || shown != shownFile) {
-            body.showCover(art);
+            showCover(art);
             shownArt  = art;
             shownFile = shown;
         }
@@ -372,6 +317,91 @@ private:
             hintsSet    = true;
             hintsPaused = paused;
         }
+    }
+
+    /** Shows `state`, and sends a new chapter title back to its start. */
+    void showState(const PlayingState& state) {
+        counterView.setText(state.counter);
+        authorView.setText(state.author);
+        bookView.setText(state.bookTitle);
+        elapsedView.setText(state.elapsed);
+        remainingView.setText(state.remaining);
+        bar.setPercent(state.percent);
+        showSleep = !state.sleep.empty();
+        if (showSleep) sleepChip.setText(state.sleep);
+        showBookProgress = !state.bookProgress.empty();
+        if (showBookProgress) bookProgressChip.setText(state.bookProgress);
+        if (titleView.setText(state.chapterTitle)) {
+            // A new chapter title waits at its start before it scrolls
+            titleView.stopScrolling();
+            titleView.resetScrolling();
+            getScheduler().cancelTask(titleScrollTask);
+            titleScrollTask = getScheduler().postDelayed([this] { titleView.startScrolling(); }, SCROLL_START_DELAY);
+        }
+    }
+
+    /** Shows the cover of the file that plays, or the generated tile for none. The player owns `art`, thus the page keeps a copy. */
+    void showCover(SDL_Surface* art) {
+        SDL_Surface* copy = art ? SDL_ConvertSurfaceFormat(art, SDL_PIXELFORMAT_ARGB8888, 0) : nullptr;
+        // The view stops reading the old copy before it is freed
+        artView.setArt(copy);
+        // The preview of the book shows this cover from now on
+        if (copy) {
+            const Book* book = Library::getInstance().findBook(Session::getInstance().getKey());
+            if (book) Library::saveCover(*book, copy);
+        }
+        SDL_FreeSurface(cover);
+        cover = copy;
+    }
+
+    void layoutTopRow(UiLayoutContext& context, const PlayerRects& rects) {
+        UiLayoutContext measuring = context.createMeasuringContext();
+        const UiSize chipSize     = measuring.layoutChild(typeChip, rects.topRow).getSize();
+        context.layoutChild(typeChip, SDL_Rect{rects.topRow.x, rects.topRow.y + (rects.topRow.h - chipSize.h) / 2,
+                                               chipSize.w, chipSize.h});
+        // The counter stays on one line, at its own width, whatever the length of the chip
+        const UiSize counterSize = measuring.layoutChild(counterView, SDL_Rect{0, 0, rects.topRow.w * 2, rects.topRow.h}).getSize();
+        context.layoutChild(counterView, SDL_Rect{rects.topRow.x + chipSize.w + SCALE1(10),
+                                                  rects.topRow.y + (rects.topRow.h - counterSize.h) / 2, counterSize.w,
+                                                  counterSize.h});
+    }
+
+    /** Stacks the author, the chapter, the book, and the chips of the sleep timer and of the place in the book. */
+    void layoutTextColumn(UiLayoutContext& context, const PlayerRects& rects) {
+        const SDL_Rect column     = rects.textColumn;
+        UiLayoutContext measuring = context.createMeasuringContext();
+        const int gap             = SCALE1(6);
+        int y                     = column.y;
+        for (UiView* textView : {static_cast<UiView*>(&authorView), static_cast<UiView*>(&titleView), static_cast<UiView*>(&bookView)}) {
+            const UiSize size = measuring.layoutChild(*textView, SDL_Rect{0, 0, column.w, column.h}).getSize();
+            context.layoutChild(*textView, SDL_Rect{column.x, y, column.w, size.h});
+            y += size.h + gap;
+        }
+        int x = column.x;
+        for (const auto& [shown, chip] : {std::pair<bool, ChipView*>{showSleep, &sleepChip},
+                                          std::pair<bool, ChipView*>{showBookProgress, &bookProgressChip}}) {
+            if (!shown) continue;
+            const UiSize size = measuring.layoutChild(*chip, SDL_Rect{0, 0, column.w, column.h}).getSize();
+            if (x + size.w > column.x + column.w) break;
+            context.layoutChild(*chip, SDL_Rect{x, y + gap, size.w, size.h});
+            x += size.w + SCALE1(8);
+        }
+    }
+
+    void layoutProgress(UiLayoutContext& context, const PlayerRects& rects) {
+        const SDL_Rect row         = rects.progressRow;
+        UiLayoutContext measuring  = context.createMeasuringContext();
+        const UiSize elapsedSize   = measuring.layoutChild(elapsedView, row).getSize();
+        const UiSize remainingSize = measuring.layoutChild(remainingView, row).getSize();
+        // The bar sits between the two times, and its ends do not move while the times change
+        const int timeWidth = std::max(elapsedSize.w, remainingSize.w);
+        const int gap       = SCALE1(10);
+        const int barHeight = SCALE1(5);
+        const int y         = row.y + (row.h - elapsedSize.h) / 2;
+        context.layoutChild(elapsedView, SDL_Rect{row.x, y, timeWidth, elapsedSize.h});
+        context.layoutChild(remainingView, SDL_Rect{row.x + row.w - remainingSize.w, y, remainingSize.w, remainingSize.h});
+        context.layoutChild(bar, SDL_Rect{row.x + timeWidth + gap, row.y + (row.h - barHeight) / 2,
+                                          row.w - 2 * timeWidth - 2 * gap, barHeight});
     }
 
     /** B: a book that plays goes on in the background. A paused book stops, and keeps its place. */
@@ -405,8 +435,22 @@ private:
         }
     }
 
-    PlayingBody body;
+    ArtFadeView artView;
     ScreenView screen{Fonts_getLarge()};
+    ChipView typeChip;
+    TextView counterView;
+    TextView authorView;
+    TextView titleView;
+    TextView bookView;
+    ChipView sleepChip;
+    ChipView bookProgressChip;
+    TextView elapsedView;
+    TextView remainingView;
+    ProgressTrackView bar;
+    bool showSleep         = false;
+    bool showBookProgress  = false;
+    /** The copy of the cover that the art view shows */
+    SDL_Surface* cover     = nullptr;
     ScreenOffView screenOffView;
     ToastToken seekToast   = TOAST_TOKEN_NONE;
     TaskId titleScrollTask = 0;

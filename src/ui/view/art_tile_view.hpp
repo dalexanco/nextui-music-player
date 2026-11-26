@@ -3,6 +3,7 @@
 
 #include <string>
 
+#include "ui/view/art_cache.hpp"
 #include "ui/view/art_glyph.hpp"
 #include "ui/view/bitmap_view.hpp"
 #include "ui/view/ui_layout.hpp"
@@ -46,7 +47,14 @@ class ArtTileView : public UiLayout {
 public:
     /** Takes `bitmap`, with straight alpha, and frees it with the view. A null bitmap shows the tile. */
     void setBitmap(SDL_Surface* bitmap) { bitmapView.setBitmap(bitmap); }
-    bool loadFile(const char* path) { return bitmapView.loadFile(path); }
+    /**
+     * Shows the image in the file at `path` from the cache of the art, which keeps it small: a detail
+     * panel changes its image at each press of a button, and decoding a large cover each time stalls the frame.
+     */
+    bool loadFile(const char* path) {
+        bitmapView.setBitmap(loadCachedArt(path));
+        return bitmapView.hasBitmap();
+    }
     bool hasBitmap() const { return bitmapView.hasBitmap(); }
 
     /** Sets the source whose accent and glyph the generated tile takes. */

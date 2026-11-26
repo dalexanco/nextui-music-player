@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <map>
+#include <SDL2/SDL.h>
 #include <string>
 #include <vector>
 
@@ -71,6 +72,15 @@ public:
 
     /** Returns the book of `key`, or nullptr. A scan makes the pointer invalid. */
     const Book* findBook(const std::string& key) const;
+
+    /**
+     * Returns the path of an image that shows `book`: a cover file in its folder, or else the cover
+     * that the player found inside a file of the book, which saveCover() kept. Empty for none.
+     */
+    static std::string findCoverPath(const Book& book);
+
+    /** Keeps the cover that the player found inside a file of the book, for the previews. */
+    static void saveCover(const Book& book, SDL_Surface* cover);
 
     /** Returns the book in progress that played last, or nullptr. */
     const Book* getResumeBook() const;

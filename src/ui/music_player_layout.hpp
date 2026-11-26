@@ -26,9 +26,12 @@ struct PlayerRects {
 /**
  * Lays out the player on a screen of `width` x `height`. `padding` is the margin of the pills,
  * `inset` the extra margin of the text from it, `pillHeight` the height of a pill row, and
- * `rowHeight` the height of the progress row.
+ * `rowHeight` the height of the progress row. The text column leaves the right of the screen to the
+ * art when `hasArt` is true. With no art there is nothing to avoid, and the column takes the whole
+ * width between the margins, thus a long title has all the room.
  */
-PlayerRects layoutPlayer(int width, int height, int padding, int inset, int pillHeight, int rowHeight);
+PlayerRects layoutPlayer(int width, int height, int padding, int inset, int pillHeight, int rowHeight,
+                         bool hasArt = true);
 
 /**
  * The room of the lyrics, between the bottom of the text column's last row at `contentBottom` and

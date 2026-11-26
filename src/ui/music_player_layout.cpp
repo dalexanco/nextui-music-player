@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 
-PlayerRects layoutPlayer(int width, int height, int padding, int inset, int pillHeight, int rowHeight) {
+PlayerRects layoutPlayer(int width, int height, int padding, int inset, int pillHeight, int rowHeight, bool hasArt) {
     PlayerRects rects{};
     // 620 of 1024 on the board
     const int artWidth = width * 620 / 1024;
@@ -11,7 +11,8 @@ PlayerRects layoutPlayer(int width, int height, int padding, int inset, int pill
     rects.topRow       = SDL_Rect{padding + inset, padding, width / 2, pillHeight};
     // 132 of 768 on the board, and 560 of 1024 for the width
     const int textTop = height * 132 / 768;
-    rects.textColumn  = SDL_Rect{padding + inset, textTop, width * 560 / 1024, 0};
+    const int columnWidth = hasArt ? width * 560 / 1024 : std::max(0, width - 2 * (padding + inset));
+    rects.textColumn      = SDL_Rect{padding + inset, textTop, columnWidth, 0};
     // 560 of 768 on the board
     const int progressTop = height * 560 / 768;
     rects.progressRow     = SDL_Rect{padding + inset, progressTop, width - 2 * (padding + inset), rowHeight};

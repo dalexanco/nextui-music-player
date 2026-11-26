@@ -116,7 +116,7 @@ public:
     void layout(UiLayoutContext& context) override {
         const UiSize screen     = context.getMaxSize();
         const PlayerRects rects = layoutPlayer(screen.w, screen.h, SCALE1(PADDING), SCALE1(BUTTON_PADDING),
-                                               SCALE1(PILL_SIZE), SCALE1(PILL_SIZE) / 2);
+                                               SCALE1(PILL_SIZE), SCALE1(PILL_SIZE) / 2, artView.hasArt());
         context.layoutChild(artView, rects.art);
         // The status pill and the button hints sit over the art
         context.layoutChild(screenView, context.getMaxRect());

@@ -1,6 +1,7 @@
 #ifndef __UI_VIEW_ART_FADE_VIEW_HPP__
 #define __UI_VIEW_ART_FADE_VIEW_HPP__
 
+#include "ui/view/art_glyph.hpp"
 #include "ui/view/ui_view.hpp"
 #include "ui_theme.h"
 
@@ -16,12 +17,23 @@ public:
     /** Sets the source whose accent the generated tile takes. The default is Music. */
     void setSource(ThemeSource newSource);
 
+    /**
+     * Puts `glyph` on the generated tile, in the part that the fade leaves visible. The other players
+     * leave the tile bare, thus a player that wants its pictogram asks for it.
+     */
+    void setGlyph(ArtGlyph newGlyph);
+
+    /** Returns true when the view shows an image of the owner, and false when it shows the generated tile. */
+    bool hasArt() const { return art && art->w > 0 && art->h > 0; }
+
     bool isDirty() const override { return dirty; }
     void draw(UiDrawContext& context) override;
 
 private:
     SDL_Surface* art    = nullptr;
     ThemeSource source  = THEME_SOURCE_MUSIC;
+    ArtGlyph glyph      = ArtGlyph::Neutral;
+    bool hasGlyph       = false;
     bool dirty          = true;
 };
 

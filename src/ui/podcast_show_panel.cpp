@@ -5,6 +5,12 @@
 
 #include "podcast_format.hpp"
 
+std::string getShowArtPath(const std::string& feedId) {
+    char directory[512];
+    Podcast_getFeedDataPath(feedId.c_str(), directory, sizeof(directory));
+    return std::string(directory) + "/artwork.jpg";
+}
+
 ShowPanelText makeShowPanelText(int index) {
     ShowPanelText text;
     const PodcastFeed* feed = Podcast_getSubscription(index);
@@ -24,15 +30,8 @@ void fillShowPanel(DetailPanelView& panel, const ShowPanelText& text) {
     panel.getArt().setFallback(THEME_SOURCE_PODCAST);
     bool loaded = false;
     if (!text.feedId.empty()) {
-        char directory[512];
-        Podcast_getFeedDataPath(text.feedId.c_str(), directory, sizeof(directory));
-        char path[768];
-        std::snprintf(path, sizeof(path), "%s/artwork.jpg", directory);
-        // A feed with no art on the disk keeps the tile
-        if (std::FILE* file = std::fopen(path, "rb")) {
-            std::fclose(file);
-            loaded = panel.getArt().loadFile(path);
-        }
+        // A feed with no art on the disk keeps the tile. The art comes from the cache of the art.
+        loaded = panel.getArt().loadFile(getShowArtPath(text.feedId).c_str());
     }
     if (!loaded) panel.getArt().setBitmap(nullptr);
     panel.getInfo().setLine(text.line);
