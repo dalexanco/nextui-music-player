@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "background.h"
 #include "module_common.h"
@@ -17,12 +18,15 @@
 #include "ui/page/list_screen_controller.hpp"
 #include "ui/podcast_episodes_page.hpp"
 #include "ui/podcast_manage_page.hpp"
+#include "ui/podcast_on_device.hpp"
 #include "ui/podcast_playing_page.hpp"
 #include "ui/podcast_queue_page.hpp"
 #include "ui/podcast_show_panel.hpp"
 #include "ui/view/art_cache.hpp"
 #include "ui/view/detail_panel_view.hpp"
+#include "ui/view/downloaded_icon.hpp"
 #include "ui/view/empty_state_view.hpp"
+#include "ui/view/icon_view.hpp"
 #include "ui/view/list_adapter.hpp"
 #include "ui/view/list_row_view.hpp"
 #include "ui/view/list_screen_view.hpp"
@@ -30,6 +34,12 @@
 #include "ui/view/text_view.hpp"
 #include "ui_fonts.h"
 #include "ui_theme.h"
+
+// The NextUI headers declare C functions and have no guard of their own
+extern "C" {
+#include "defines.h"
+#include "api.h"
+}
 
 using namespace input;
 
@@ -43,12 +53,64 @@ constexpr const char* kLeftHints[]      = {"Y", "OPTIONS", nullptr};
 constexpr const char* kRightHints[]     = {"B", "BACK", "A", "OPEN", nullptr};
 constexpr const char* kEmptyRightHints[] = {"B", "BACK", nullptr};
 
+/** The right value of a show: how many of its episodes are on the device, and the mark of that. */
+class DownloadedCountView final : public UiLayout {
+public:
+    explicit DownloadedCountView(int count) {
+        text.setText(std::to_string(count));
+        icon.setSurfaces(getDownloadedIcon(false), getDownloadedIcon(true));
+        setSelected(false);
+    }
+
+    void setSelected(bool selected) {
+        text.setColor(Theme_getColor(selected ? THEME_ROLE_PRIMARY : THEME_ROLE_SECONDARY, selected));
+        icon.setSelected(selected);
+    }
+
+    void layout(UiLayoutContext& context) override {
+        UiLayoutContext measuring = context.createMeasuringContext();
+        const UiSize textSize     = measuring.layoutChild(text, SDL_Rect{0, 0, context.getMaxSize().w, context.getMaxSize().h}).getSize();
+        const int side            = SCALE1(11);
+        const int gap             = SCALE1(3);
+        const int height          = std::max(textSize.h, side);
+        context.setSize(UiSize{textSize.w + gap + side, height});
+        context.layoutChild(text, SDL_Rect{0, (height - textSize.h) / 2, textSize.w, textSize.h});
+        context.layoutChild(icon, SDL_Rect{textSize.w + gap, (height - side) / 2, side, side});
+    }
+
+private:
+    TextView text{Fonts_getTiny(), false};
+    IconView icon;
+};
+
+/** A row of this list, which can have a count of downloads at its right. */
+class ShowRowView final : public ListRowView {
+public:
+    using ListRowView::ListRowView;
+
+    /** Nothing shows for a count of 0 */
+    void setDownloadedCount(int count) {
+        if (count <= 0) return;
+        downloaded = std::make_shared<DownloadedCountView>(count);
+        setRightView(downloaded);
+    }
+
+    void setSelected(bool selected) override {
+        ListRowView::setSelected(selected);
+        if (downloaded) downloaded->setSelected(selected);
+    }
+
+private:
+    std::shared_ptr<DownloadedCountView> downloaded;
+};
+
 /** What a row of the list is */
 enum class RowKind { Continue, Show, Downloads, None };
 
 /**
  * The rows of the list: the episodes to continue (the two latest), then the shows, then the
- * downloads while there are some. A show with new episodes has a star.
+ * downloads while there are some. A show with new episodes has a star, and a show with episodes on
+ * the device has their count at its right.
  */
 class ShowsAdapter final : public ListAdapter {
 public:
@@ -63,6 +125,19 @@ public:
     }
 
     int getCount() const override { return getContinueCount() + getShowCount() + (hasDownloads() ? 1 : 0); }
+
+    /** Counts the episodes of each show that are on the device. The rows show the counts of the last call. */
+    void countDownloaded() {
+        downloaded.assign(static_cast<size_t>(getShowCount()), 0);
+        for (int show = 0; show < getShowCount(); show++) {
+            const std::vector<bool> onDevice = getEpisodesOnDevice(show);
+            downloaded[static_cast<size_t>(show)] = static_cast<int>(std::count(onDevice.begin(), onDevice.end(), true));
+        }
+    }
+
+    int getDownloadedCount(int show) const {
+        return show >= 0 && show < static_cast<int>(downloaded.size()) ? downloaded[static_cast<size_t>(show)] : 0;
+    }
 
     /** Returns what the row at `index` is, and its index among the rows of its kind. */
     RowKind getKind(int index, int& indexInKind) const {
@@ -88,7 +163,8 @@ public:
             case RowKind::Continue:  key = std::string("c\n") + Podcast_getContinueListening(inKind)->episode_guid; break;
             case RowKind::Show: {
                 const PodcastFeed* feed = Podcast_getSubscription(inKind);
-                key = std::string("s\n") + feed->feed_url + (feed->new_episode_count > 0 ? "\n1" : "\n0");
+                key = std::string("s\n") + feed->feed_url + (feed->new_episode_count > 0 ? "\n1" : "\n0") + "\n" +
+                      std::to_string(getDownloadedCount(inKind));
                 break;
             }
             case RowKind::Downloads: key = "d"; break;
@@ -99,7 +175,7 @@ public:
     }
 
     std::shared_ptr<ListItemView> getView(int index) override {
-        auto row = std::make_shared<ListRowView>(Fonts_getMedium());
+        auto row = std::make_shared<ShowRowView>(Fonts_getMedium());
         int inKind = 0;
         switch (getKind(index, inKind)) {
             case RowKind::Continue: {
@@ -111,6 +187,7 @@ public:
                 const PodcastFeed* feed = Podcast_getSubscription(inKind);
                 row->setText(feed->title);
                 if (feed->new_episode_count > 0) row->setIcon(getStarIcon(false), getStarIcon(true));
+                row->setDownloadedCount(getDownloadedCount(inKind));
                 break;
             }
             case RowKind::Downloads: {
@@ -125,6 +202,7 @@ public:
     }
 
 private:
+    std::vector<int> downloaded;
     mutable std::unordered_map<std::string, long> ids;
 };
 
@@ -152,6 +230,7 @@ public:
         Podcast_init();
         PodcastModule_autoRefresh();
         if (PodcastImport_isRunning()) Toast_show("Importing podcasts...", TOAST_DURATION);
+        rows.countDownloaded();
         screenView.setAdapter(rows);
         list.start();
         shownSignature = getSignature();
@@ -219,8 +298,14 @@ private:
         Podcast_getDownloadQueue(&queue);
         int newEpisodes = 0;
         for (int index = 0; index < Podcast_getSubscriptionCount(); index++) newEpisodes += Podcast_getSubscription(index)->new_episode_count;
+        // A download that ends changes a count, though the queue keeps its item while others run
+        const PodcastDownloadItem* items = Podcast_getDownloadQueue(&queue);
+        int active                       = 0;
+        for (int index = 0; index < queue; index++) {
+            if (!isWholeFile(items[index].status)) active++;
+        }
         return std::to_string(Podcast_getContinueListeningCount()) + "/" + std::to_string(Podcast_getSubscriptionCount()) + "/" +
-               std::to_string(queue > 0) + "/" + std::to_string(newEpisodes);
+               std::to_string(queue > 0) + "/" + std::to_string(newEpisodes) + "/" + std::to_string(active);
     }
 
 
@@ -359,6 +444,7 @@ private:
     void reload() {
         const int position = list.getSelectedIndex();
         shownSignature     = getSignature();
+        rows.countDownloaded();
         list.notifyDataChanged();
         if (position >= 0) list.setSelectedIndex(position);
         updatePanel(list.getSelectedIndex());
