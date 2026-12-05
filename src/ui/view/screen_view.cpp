@@ -73,6 +73,14 @@ void ScreenView::layout(UiLayoutContext& context) {
     // first row of the list (top at 128 under a status row that ends at 104)
     bodyTop += context.getMaxSize().h * 24 / 768;
     const int bodyBottom = layoutScreenBottom(context, buttonHintsView);
+    if (header) {
+        const int left            = SCALE1(PADDING);
+        const SDL_Rect room       = {left, bodyTop, context.getMaxSize().w - 2 * left, bodyBottom - bodyTop};
+        UiLayoutContext measuring = context.createMeasuringContext();
+        const int height          = measuring.layoutChild(*header, room).getSize().h;
+        context.layoutChild(*header, SDL_Rect{room.x, room.y, room.w, height});
+        bodyTop += height + SCALE1(6);
+    }
     if (!content) return;
 
     const int padding       = SCALE1(PADDING);

@@ -79,6 +79,15 @@ public:
     /** Returns the row that the cursor starts on. */
     virtual int getInitialIndex() const { return 0; }
 
+    /**
+     * Returns the view of the tabs above the rows, for a source that filters them. The default is
+     * no tab: no header, and L1 / R1 do nothing. The source keeps the view.
+     */
+    virtual UiView* getTabsView() { return nullptr; }
+
+    /** Shows the tab `step` places further: -1 for L1, 1 for R1. Only for a source with tabs. */
+    virtual void stepTab([[maybe_unused]] int step) {}
+
     /** Returns the message of the empty list. */
     virtual std::string getEmptyMessage() const { return "Nothing to show"; }
 

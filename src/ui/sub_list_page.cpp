@@ -183,6 +183,7 @@ public:
         updateHints();
         emptyState.setMessage(this->rows.getSource().getEmptyMessage());
         screenView.setEmptyState(&emptyState);
+        screenView.setHeader(this->rows.getSource().getTabsView());
     }
 
     std::span<const ButtonRequest> getButtonRequests() const override {
@@ -235,6 +236,13 @@ public:
             close();
             return true;
         }
+        const bool previousTab = event.isSingleButton(Button::L1);
+        if ((previousTab || event.isSingleButton(Button::R1)) && rows.getSource().getTabsView()) {
+            rows.getSource().stepTab(previousTab ? -1 : 1);
+            reload();
+            list.setSelectedIndex(rows.getSource().getInitialIndex());
+            return true;
+        }
         if (keys.size() >= 2 && event.isSingleButton(Button::Y)) {
             openOptions();
             return true;
@@ -263,6 +271,8 @@ private:
     void reload() {
         rows.getSource().onReload();
         shownVersion = rows.getSource().getVersion();
+        // The message of an empty list depends on the tab
+        if (rows.getSource().getTabsView()) emptyState.setMessage(rows.getSource().getEmptyMessage());
         const int position = list.getSelectedIndex();
         rows.forgetPlaying();
         list.notifyDataChanged();

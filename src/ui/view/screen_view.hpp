@@ -72,6 +72,12 @@ public:
      */
     void setSidePanel(UiView* panel) { sidePanel = panel; }
 
+    /**
+     * Shows `view` at the top of the body, such as a row of tabs, in its own height, and lays out
+     * the content under it. The view stays with the caller. Pass null for no header.
+     */
+    void setHeader(UiView* view) { header = view; }
+
     void layout(UiLayoutContext& context) override;
 
 private:
@@ -82,6 +88,7 @@ private:
     ButtonHintsView buttonHintsView;
     UiView* content                 = nullptr;
     UiView* sidePanel               = nullptr;
+    UiView* header                  = nullptr;
     ScrollingView* scrollingContent = nullptr;
     ContentMargins margins          = ContentMargins::None;
     ScrollIndicatorView scrollUpView{ScrollIndicatorView::Direction::Up};
