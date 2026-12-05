@@ -199,6 +199,7 @@ static const ControlHelp podcast_search_controls[] = {
 static const ControlHelp podcast_episodes_controls[] = {
     {"Up/Down", "Navigate"},
     {"Left/Right", "Navigate"},
+    {"L1/R1", "Switch tab"},
     {"Y", "Options"},
     {"Start (hold)", "Exit App"},
     {NULL, NULL}
