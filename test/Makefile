@@ -103,6 +103,7 @@ TESTS   += $(BIN)/test_ui_compositor
 TESTS   += $(BIN)/test_source_gradient
 TESTS   += $(BIN)/test_rounded_rect
 TESTS   += $(BIN)/test_art_glyph
+TESTS   += $(BIN)/test_podcast_on_device
 TESTS   += $(BIN)/test_detail_panel_layout
 TESTS   += $(BIN)/test_browser_nav
 TESTS   += $(BIN)/test_options_panel_layout
@@ -264,6 +265,9 @@ $(BIN)/test_rounded_rect: test_rounded_rect.cpp $(SRC)/ui/view/rounded_rect.cpp 
 
 $(BIN)/test_art_glyph: test_art_glyph.cpp $(SRC)/ui/view/art_glyph.cpp $(SRC)/ui/view/art_glyph.hpp test.h | $(BIN)
 	$(CXX) $(CXXFLAGS) $(INC) -o $@ test_art_glyph.cpp $(SRC)/ui/view/art_glyph.cpp
+
+$(BIN)/test_podcast_on_device: test_podcast_on_device.cpp $(SRC)/ui/podcast_on_device.hpp $(SRC)/podcast.h test.h | $(BIN)
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test_podcast_on_device.cpp
 
 $(BIN)/test_detail_panel_layout: test_detail_panel_layout.cpp $(SRC)/ui/view/detail_panel_layout.cpp \
                                  $(SRC)/ui/view/detail_panel_layout.hpp $(SRC)/ui/view/source_gradient.cpp \
